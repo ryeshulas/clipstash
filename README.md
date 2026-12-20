@@ -1,10 +1,12 @@
 # Clipstash
 
-Save Instagram and TikTok videos straight to your NAS from your phone.
-In the Instagram or TikTok app, tap **Share → Clipstash**. The video downloads on the NAS in the background.
+Save Instagram and TikTok videos and photos straight to your NAS from your phone.
+In the Instagram or TikTok app, tap **Share → Clipstash**. The post downloads on the NAS in the background.
 
 - Installs on Android as an app (PWA) and shows up in the share sheet
-- Uses **yt-dlp** for videos and falls back to **gallery-dl** for photo posts, carousels and TikTok slideshows
+- **Videos** via **yt-dlp**
+- **Photos** via **gallery-dl**: Instagram photo posts and carousels (including mixed photo + video), TikTok photo slideshows, X and Threads photos
+- **Phone photos and videos**: share pictures from your Gallery or any app (or use *Upload* in the app). They go to `Phone/<date>/`
 - Saves H.264 MP4s that play everywhere (Plex, phones, TVs), with title and uploader embedded
 - Organizes files as `Instagram/<user>/2026-12-20 <caption> [id].mp4` (or one flat folder)
 - Never saves the same post twice (archive in `/config`)
@@ -50,11 +52,15 @@ Android only lets an installed web app join the share sheet over HTTPS. In Nginx
 3. Open Instagram or TikTok → **Share** → **Clipstash**. On Instagram it may be under *Share to…* or the **⋯ More** row. Long-press it there to pin it near the top.
 
 The app shows "Got it – saving to your NAS", and you can go straight back to scrolling.
+
+To save a photo from your phone itself, share it from the Gallery (or any app that shares the image) → **Clipstash**.
+
+> **Updating from 1.0?** Photo sharing changes the app's share settings. If Clipstash doesn't show up when you share a photo from your Gallery, remove the app from your home screen and add it again from Chrome.
 You can also paste a link into the app manually.
 
 ## Instagram login (cookies)
 
-Public TikToks and most public reels work without logging in. Instagram increasingly blocks anonymous downloads, and photo posts and stories need a login. If you see a "login required" or "rate-limit" error:
+Public TikToks and most public reels work without logging in. Instagram increasingly blocks anonymous downloads, and **photo posts, carousels** and stories usually need a login. Without cookies, Clipstash still saves a carousel's video and shows a note that the photos need cookies. If you see a "login required" or "rate-limit" error:
 
 1. On a computer, log in to instagram.com (and tiktok.com if needed) in Chrome or Firefox.
 2. Export cookies with an extension like **Get cookies.txt LOCALLY** (Netscape format).

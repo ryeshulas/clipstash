@@ -40,6 +40,9 @@
   .retry{margin-top:8px;padding:6px 10px;font-size:13px}
   .empty{color:var(--dim);text-align:center;padding:30px 0}
   footer{color:var(--dim);font-size:12px;text-align:center;margin-top:20px}
+  .upload{display:block;margin-top:8px;padding:11px;border:1px dashed var(--line);border-radius:12px;text-align:center;color:var(--dim);font-size:14px}
+  .tag.Phone{background:#2b2f12;color:#e3ec6a}
+  .meta.n{color:#ffc65c}
 </style>
 </head>
 <body>
@@ -57,7 +60,8 @@
     <button type="button" id="paste">Paste</button>
     <button class="primary">Save</button>
   </form>
-  <div class="hint">Tip: in Instagram or TikTok tap <b>Share</b> &rarr; <b>Clipstash</b>. It saves in the background, so you can go straight back.</div>
+  <label class="upload"><input id="files" type="file" accept="image/*,video/*" multiple hidden>Upload photos or videos from this phone</label>
+  <div class="hint">Tip: in Instagram or TikTok tap <b>Share</b> &rarr; <b>Clipstash</b> to save videos, photos and carousels. You can also share pictures from your Gallery or any app. Everything saves in the background, so you can go straight back.</div>
 
   <div class="bar"><span id="count"></span><button id="clear">Clear finished</button></div>
   <div id="list"></div>
@@ -74,7 +78,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 const p = new URLSearchParams(location.search);
 if (p.has("shared")) {
   const b = $("#banner");
-  if (p.get("shared") === "nolink") { b.className = "banner err"; b.textContent = "No link found in what was shared."; }
+  if (p.get("shared") === "nolink") { b.className = "banner err"; b.textContent = "Nothing to save in what was shared."; }
   else { b.className = "banner ok"; b.textContent = "Got it - saving to your NAS. You can go back now."; }
   history.replaceState(null, "", "/");
   setTimeout(() => (b.className = "banner"), 6000);
@@ -85,6 +89,30 @@ async function api(path, opts = {}) {
   if (r.status === 401) { location.href = "/login"; throw new Error("auth"); }
   return r.json();
 }
+
+const IMG = /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i;
+function summary(files) {
+  const imgs = files.filter((f) => IMG.test(f)).length, vids = files.length - imgs;
+  const parts = [];
+  if (vids) parts.push(`${vids} video${vids > 1 ? "s" : ""}`);
+  if (imgs) parts.push(`${imgs} photo${imgs > 1 ? "s" : ""}`);
+  const shown = files.slice(0, 3).map(esc).join("<br>");
+  return `<b>${parts.join(" + ")}</b><br>${shown}${files.length > 3 ? `<br>+${files.length - 3} more` : ""}`;
+}
+
+$("#files").addEventListener("change", async (e) => {
+  const fd = new FormData();
+  for (const f of e.target.files) fd.append("media", f);
+  if (!fd.has("media")) return;
+  const b = $("#banner");
+  b.className = "banner ok"; b.textContent = `Uploading ${e.target.files.length} file(s)...`;
+  const r = await fetch("/api/upload", {method: "POST", body: fd});
+  b.className = r.ok ? "banner ok" : "banner err";
+  b.textContent = r.ok ? "Saved to your NAS." : "Upload failed.";
+  setTimeout(() => (b.className = "banner"), 4000);
+  e.target.value = "";
+  refresh();
+});
 
 let timer;
 async function refresh() {
@@ -101,7 +129,8 @@ async function refresh() {
         <span class="st ${j.status}">${LABEL[j.status]}${j.status === "downloading" && j.progress ? " " + j.progress + "%" : ""}</span>
       </div>
       ${j.status === "downloading" || j.status === "queued" ? `<div class="prog"><div style="width:${j.progress}%"></div></div>` : ""}
-      ${j.status === "done" ? `<div class="meta">${j.files.map(esc).join("<br>")}</div>` : ""}
+      ${j.status === "done" ? `<div class="meta">${summary(j.files)}</div>` : ""}
+      ${j.note ? `<div class="meta n">${esc(j.note)}</div>` : ""}
       ${j.status === "error" ? `<div class="meta e">${esc(j.error)}</div><button class="retry" data-id="${j.id}">Retry</button>` : ""}
     </div>`).join("") : `<div class="empty">Nothing saved yet.</div>`;
   $("#foot").textContent = `yt-dlp ${data.ytdlp}` + (data.cookies ? " · cookies loaded" : "");

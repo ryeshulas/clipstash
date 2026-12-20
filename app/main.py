@@ -25,6 +25,9 @@ APP_PIN = os.getenv("APP_PIN", "").strip()
 ORGANIZE = os.getenv("ORGANIZE", "platform").lower()  # platform | flat
 MAX_ITEMS = int(os.getenv("MAX_ITEMS", "20"))  # cap for carousels / playlists
 HISTORY_LIMIT = 200
+IMAGE_EXT = ("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif")
+AUDIO_EXT = {"m4a", "mp3", "aac", "opus", "ogg", "wav"}
+IMAGE_PLATFORMS = {"Instagram", "TikTok", "X", "Threads"}  # posts that can hold photos
 
 STATIC = Path(__file__).parent / "static"
 COOKIES = CONFIG_DIR / "cookies.txt"
@@ -103,7 +106,7 @@ def load_history():
 
 def add_job(url: str) -> dict:
     job = {"id": uuid.uuid4().hex[:10], "url": url, "platform": platform_of(url), "status": "queued",
-           "progress": 0, "title": "", "files": [], "error": "", "created": time.time(), "finished": None}
+           "progress": 0, "title": "", "files": [], "error": "", "note": "", "created": time.time(), "finished": None}
     with lock:
         jobs[job["id"]] = job
         order.insert(0, job["id"])
@@ -173,18 +176,22 @@ def run_ytdlp(job_id: str, url: str) -> list[str]:
     return saved
 
 
-def run_gallerydl(job_id: str, url: str) -> tuple[list[str], int]:
-    """Fallback for photo posts, carousels and slideshows that yt-dlp can't handle."""
+def run_gallerydl(job_id: str, url: str, images_only: bool = False) -> tuple[list[str], int]:
+    """Images from photo posts, carousels and slideshows (and a fallback for anything yt-dlp can't do)."""
     exe = shutil.which("gallery-dl")
     if not exe:
         raise RuntimeError("gallery-dl not installed")
-    directory = '["{category!c}"]' if ORGANIZE == "flat" else '["{category!c}", "{username|author[uniqueId]|user[username]|owner_username|\'unknown\'}"]'
+    plat = platform_of(url)  # same folder names as yt-dlp uses
+    user = "{username|author[uniqueId]|author[name]|user[name]|owner_username|'unknown'}"
+    directory = json.dumps([plat] if ORGANIZE == "flat" else [plat, user])
     cmd = [exe, "-d", str(DOWNLOAD_DIR), "--download-archive", str(GDL_ARCHIVE),
            "--retries", "2", "--http-timeout", "20",
-           "--range", f"1-{MAX_ITEMS}", "-o", f"directory={directory}", url]
+           "--range", f"1-{MAX_ITEMS}", "-o", f"directory={directory}"]
+    if images_only:
+        cmd += ["--filter", "extension in " + repr(IMAGE_EXT)]
     if COOKIES.exists():
-        cmd[1:1] = ["--cookies", str(COOKIES)]
-    update(job_id, progress=50)
+        cmd += ["--cookies", str(COOKIES)]
+    cmd.append(url)
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     saved, skipped = [], 0
     for line in p.stdout.splitlines():
@@ -212,31 +219,68 @@ def worker():
         job = jobs.get(job_id)
         if not job or job["status"] != "queued":
             continue
-        update(job_id, status="downloading", progress=0, error="", persist=True)
-        url = job["url"]
+        update(job_id, status="downloading", progress=0, error="", note="", persist=True)
         try:
-            try:
-                saved = run_ytdlp(job_id, url)
-                if not saved:
-                    update(job_id, status="skipped", error="Already saved earlier", progress=100,
-                           finished=time.time(), persist=True)
-                    continue
-            except Exception as ytdlp_err:
-                try:
-                    saved, skipped = run_gallerydl(job_id, url)
-                except Exception:
-                    raise ytdlp_err
-                if not saved:
-                    if skipped:
-                        update(job_id, status="skipped", error="Already saved earlier", progress=100,
-                               finished=time.time(), persist=True)
-                        continue
-                    raise ytdlp_err
-            update(job_id, status="done", progress=100, files=saved, finished=time.time(), persist=True)
+            process(job_id, job["url"])
         except Exception as e:  # noqa: BLE001
             update(job_id, status="error", error=friendly(str(e)), finished=time.time(), persist=True)
         finally:
             shutil.rmtree(TMP_DIR, ignore_errors=True)
+
+
+def ext_of(path: str) -> str:
+    return Path(path).suffix.lower().lstrip(".")
+
+
+def process(job_id: str, url: str):
+    plat = platform_of(url)
+    files: list[str] = []
+    errors: list[Exception] = []
+    yt_skipped = False   # yt-dlp ran fine but saved nothing = video already in the archive
+    img_skipped = 0
+
+    # 1) Videos (yt-dlp)
+    got_video = False
+    had_audio = False
+    try:
+        vids = run_ytdlp(job_id, url)
+        audio = [v for v in vids if ext_of(v) in AUDIO_EXT]
+        # TikTok photo slideshows come back as audio only - drop that, the images come next
+        for f in audio:
+            (DOWNLOAD_DIR / f).unlink(missing_ok=True)
+        vids = [v for v in vids if v not in audio]
+        files += vids
+        got_video = bool(vids)
+        had_audio = bool(audio)
+        yt_skipped = not vids and not audio
+    except Exception as e:  # noqa: BLE001
+        errors.append(e)
+
+    # 2) Images (gallery-dl) - photo posts, carousels (incl. mixed photo+video), slideshows
+    reel_only = plat == "Instagram" and re.search(r"/reels?/", url)
+    want_images = not reel_only and (plat in IMAGE_PLATFORMS or not got_video)
+    note = ""
+    if want_images:
+        update(job_id, progress=50)
+        try:
+            # images only when yt-dlp already has the video; otherwise let gallery-dl grab everything
+            imgs, img_skipped = run_gallerydl(job_id, url, images_only=got_video or yt_skipped or had_audio)
+            files += imgs
+        except Exception as e:  # noqa: BLE001
+            if got_video:
+                low = str(e).lower()
+                if "login" in low or "cookie" in low or "rate" in low:
+                    note = "Video saved. Any photos in this post need Instagram cookies (see README)."
+            else:
+                errors.append(e)
+
+    if files:
+        update(job_id, status="done", progress=100, files=files, note=note, finished=time.time(), persist=True)
+    elif yt_skipped or img_skipped:
+        update(job_id, status="skipped", error="Already saved earlier", progress=100,
+               finished=time.time(), persist=True)
+    else:
+        raise errors[-1] if errors else RuntimeError("Nothing to save in this post")
 
 
 load_history()
@@ -279,7 +323,9 @@ def login(request: Request, pin: str = Form(...), next: str = Form("/")):
     if not APP_PIN or hmac.compare_digest(pin.strip(), APP_PIN):
         r = RedirectResponse(next, status_code=303)
         secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
-        r.set_cookie(AUTH_COOKIE, AUTH_TOKEN, max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax", secure=secure)
+        # SameSite=None over HTTPS so the cookie rides along when Android POSTs shared files to /share
+        r.set_cookie(AUTH_COOKIE, AUTH_TOKEN, max_age=60 * 60 * 24 * 365, httponly=True,
+                     samesite="none" if secure else "lax", secure=secure)
         return r
     time.sleep(1.5)  # slow down guessing
     return RedirectResponse("/login?bad=1&next=" + quote(next, safe=""), status_code=303)
@@ -293,6 +339,65 @@ def share(title: str | None = None, text: str | None = None, url: str | None = N
         return RedirectResponse("/?shared=nolink", status_code=303)
     job = add_job(link)
     return RedirectResponse(f"/?shared={job['id']}", status_code=303)
+
+
+def safe_name(name: str) -> str:
+    name = Path(name or "").name
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .") or f"shared-{int(time.time())}"
+    return name[:150]
+
+
+async def save_uploads(uploads) -> dict | None:
+    """Files shared straight from the phone (Gallery, screenshots, any app that shares the image itself)."""
+    uploads = [u for u in uploads if getattr(u, "filename", None)]
+    if not uploads:
+        return None
+    day = time.strftime("%Y-%m-%d")
+    folder = DOWNLOAD_DIR / "Phone" / day if ORGANIZE != "flat" else DOWNLOAD_DIR / "Phone"
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for up in uploads:
+        target = folder / safe_name(up.filename)
+        stem, suffix, n = target.stem, target.suffix, 1
+        while target.exists():
+            target = folder / f"{stem} ({n}){suffix}"
+            n += 1
+        with open(target, "wb") as out:
+            shutil.copyfileobj(up.file, out, 1024 * 1024)
+        saved.append(str(target.relative_to(DOWNLOAD_DIR)))
+    kinds = [ext_of(f) for f in saved]
+    imgs = sum(k in IMAGE_EXT for k in kinds)
+    other = len(saved) - imgs
+    title = ", ".join(p for p in (f"{imgs} photo{'s' * (imgs != 1)}" if imgs else "",
+                                   f"{other} video{'s' * (other != 1)}" if other else "") if p) + " from phone"
+    job = {"id": uuid.uuid4().hex[:10], "url": "", "platform": "Phone", "status": "done", "progress": 100,
+           "title": title, "files": saved, "error": "", "note": "", "created": time.time(), "finished": time.time()}
+    with lock:
+        jobs[job["id"]] = job
+        order.insert(0, job["id"])
+        del order[HISTORY_LIMIT:]
+    save_history()
+    return job
+
+
+@app.post("/share")
+async def share_post(request: Request):
+    """Share target for files and links (Android sends files as multipart POST)."""
+    form = await request.form()
+    job = await save_uploads(form.getlist("media"))
+    link = extract_url(form.get("url"), form.get("text"), form.get("title"))
+    if link:
+        job = add_job(link)
+    if not job:
+        return RedirectResponse("/?shared=nolink", status_code=303)
+    return RedirectResponse(f"/?shared={job['id']}", status_code=303)
+
+
+@app.post("/api/upload")
+async def api_upload(request: Request):
+    form = await request.form()
+    job = await save_uploads(form.getlist("media"))
+    return job or JSONResponse({"error": "No files"}, status_code=400)
 
 
 @app.post("/api/download")

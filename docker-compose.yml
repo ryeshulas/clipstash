@@ -1,0 +1,19 @@
+services:
+  clipstash:
+    image: ghcr.io/ryeshulas/clipstash:latest
+    container_name: clipstash
+    pull_policy: always
+    restart: unless-stopped
+    user: "1026:100"            # your Synology UID:GID, so saved files are owned by you
+    ports:
+      - "8790:8000"
+    environment:
+      - APP_PIN=${APP_PIN}      # set in .env or as a Dockhand secret
+      - TZ=America/Los_Angeles
+      - AUTO_UPDATE=true        # refresh yt-dlp/gallery-dl on every start
+      - ORGANIZE=platform       # platform = Instagram/<user>/..., flat = one folder
+      - MAX_ITEMS=20            # max items per carousel/slideshow
+    volumes:
+      - /volume1/docker/clipstash/config:/config
+      # Change the left side to the NAS folder you want videos saved in:
+      - /volume1/video/Social:/downloads

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<title>Clipstash</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--text:#e8eaf0;--dim:#8a91a3;--accent:#ff4f7b;--ok:#3ecf8e;--err:#ff7b7b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 40px}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 18px}
+  header img{width:34px;height:34px;border-radius:9px}
+  header h1{font-size:20px;margin:0;flex:1}
+  .ver{color:var(--dim);font-size:12px}
+  .banner{display:none;padding:12px 14px;border-radius:12px;margin-bottom:14px;font-weight:600}
+  .banner.ok{display:block;background:#123326;color:var(--ok)}
+  .banner.err{display:block;background:#3a1a1f;color:var(--err)}
+  .add{display:flex;gap:8px}
+  .add input{flex:1;min-width:0;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font-size:15px}
+  button{border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:600;background:var(--line);color:var(--text)}
+  button.primary{background:var(--accent);color:#fff}
+  .hint{color:var(--dim);font-size:13px;margin:10px 2px 22px}
+  .bar{display:flex;justify-content:space-between;align-items:center;margin:0 2px 8px;color:var(--dim);font-size:13px}
+  .bar button{padding:6px 10px;font-size:13px;font-weight:500}
+  .job{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+  .row{display:flex;gap:8px;align-items:center}
+  .tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--line);text-transform:uppercase;letter-spacing:.03em}
+  .tag.Instagram{background:#4a2140;color:#ff8fd0}.tag.TikTok{background:#13383d;color:#5ee8f0}
+  .title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .st{font-size:12px;font-weight:600;white-space:nowrap}
+  .st.done{color:var(--ok)}.st.error{color:var(--err)}.st.skipped{color:var(--dim)}.st.downloading,.st.queued{color:#ffc65c}
+  .prog{height:4px;background:var(--line);border-radius:4px;margin-top:9px;overflow:hidden}
+  .prog div{height:100%;background:var(--accent);transition:width .4s}
+  .meta{color:var(--dim);font-size:12px;margin-top:6px;word-break:break-all}
+  .meta.e{color:var(--err)}
+  .retry{margin-top:8px;padding:6px 10px;font-size:13px}
+  .empty{color:var(--dim);text-align:center;padding:30px 0}
+  footer{color:var(--dim);font-size:12px;text-align:center;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icons/icon-192.png" alt="">
+    <h1>Clipstash</h1>
+    <span class="ver">v{{VERSION}}</span>
+  </header>
+
+  <div id="banner" class="banner"></div>
+
+  <form class="add" id="form">
+    <input id="url" type="url" placeholder="Paste an Instagram or TikTok link" autocomplete="off">
+    <button type="button" id="paste">Paste</button>
+    <button class="primary">Save</button>
+  </form>
+  <div class="hint">Tip: in Instagram or TikTok tap <b>Share</b> &rarr; <b>Clipstash</b>. It saves in the background, so you can go straight back.</div>
+
+  <div class="bar"><span id="count"></span><button id="clear">Clear finished</button></div>
+  <div id="list"></div>
+  <footer id="foot"></footer>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LABEL = {queued:"Queued", downloading:"Saving", done:"Saved", error:"Failed", skipped:"Already saved"};
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+
+const p = new URLSearchParams(location.search);
+if (p.has("shared")) {
+  const b = $("#banner");
+  if (p.get("shared") === "nolink") { b.className = "banner err"; b.textContent = "No link found in what was shared."; }
+  else { b.className = "banner ok"; b.textContent = "Got it - saving to your NAS. You can go back now."; }
+  history.replaceState(null, "", "/");
+  setTimeout(() => (b.className = "banner"), 6000);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
+  if (r.status === 401) { location.href = "/login"; throw new Error("auth"); }
+  return r.json();
+}
+
+let timer;
+async function refresh() {
+  clearTimeout(timer);
+  let data;
+  try { data = await api("/api/jobs"); } catch { timer = setTimeout(refresh, 5000); return; }
+  const jobs = data.jobs;
+  $("#count").textContent = jobs.length ? `${jobs.length} recent` : "";
+  $("#list").innerHTML = jobs.length ? jobs.map((j) => `
+    <div class="job">
+      <div class="row">
+        <span class="tag ${esc(j.platform)}">${esc(j.platform)}</span>
+        <span class="title">${esc(j.title || j.url)}</span>
+        <span class="st ${j.status}">${LABEL[j.status]}${j.status === "downloading" && j.progress ? " " + j.progress + "%" : ""}</span>
+      </div>
+      ${j.status === "downloading" || j.status === "queued" ? `<div class="prog"><div style="width:${j.progress}%"></div></div>` : ""}
+      ${j.status === "done" ? `<div class="meta">${j.files.map(esc).join("<br>")}</div>` : ""}
+      ${j.status === "error" ? `<div class="meta e">${esc(j.error)}</div><button class="retry" data-id="${j.id}">Retry</button>` : ""}
+    </div>`).join("") : `<div class="empty">Nothing saved yet.</div>`;
+  $("#foot").textContent = `yt-dlp ${data.ytdlp}` + (data.cookies ? " · cookies loaded" : "");
+  const busy = jobs.some((j) => j.status === "queued" || j.status === "downloading");
+  timer = setTimeout(refresh, busy ? 1500 : 10000);
+}
+
+$("#form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("#url").value.trim();
+  if (!url) return;
+  const r = await api("/api/download", {method: "POST", body: JSON.stringify({url})});
+  if (r.error) { const b = $("#banner"); b.className = "banner err"; b.textContent = r.error; return; }
+  $("#url").value = "";
+  refresh();
+});
+$("#paste").addEventListener("click", async () => {
+  try { $("#url").value = await navigator.clipboard.readText(); } catch { $("#url").focus(); }
+});
+$("#clear").addEventListener("click", async () => { await api("/api/jobs/clear", {method: "POST"}); refresh(); });
+$("#list").addEventListener("click", async (e) => {
+  const id = e.target.dataset.id;
+  if (id) { await api(`/api/jobs/${id}/retry`, {method: "POST"}); refresh(); }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+refresh();
+</script>
+</body>
+</html>

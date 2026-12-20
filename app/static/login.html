@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Clipstash - PIN</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e8eaf0;font:16px system-ui,sans-serif}
+  form{width:min(320px,86vw);text-align:center}
+  img{width:72px;height:72px;border-radius:18px}
+  h1{font-size:22px;margin:14px 0 22px}
+  input{width:100%;box-sizing:border-box;padding:14px;font-size:22px;letter-spacing:.4em;text-align:center;border-radius:12px;border:1px solid #2a2f3a;background:#171a21;color:inherit}
+  button{margin-top:14px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:12px;background:#ff4f7b;color:#fff}
+  .bad{display:none;color:#ff7b7b;margin-top:12px}.bad.show{display:block}
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <img src="/icons/icon-192.png" alt="">
+  <h1>Clipstash</h1>
+  <input name="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" autofocus required>
+  <input type="hidden" name="next" value="{{NEXT}}">
+  <button>Unlock</button>
+  <div class="bad {{BAD}}">Wrong PIN</div>
+</form>
+</body>
+</html>

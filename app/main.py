@@ -205,18 +205,31 @@ def run_gallerydl(job_id: str, url: str, images_only: bool = False) -> tuple[lis
     return saved, skipped
 
 
-def friendly(err: str) -> str:
-    e = err.replace("ERROR: ", "").strip()
-    low = e.lower()
+class FriendlyError(Exception):
+    """Already worded for the user."""
+
+
+def explain(err: str, url: str = "") -> str | None:
+    """A plain-English reason for known failures, or None."""
+    low = err.lower()
+    is_x = platform_of(url) == "X" or "[twitter]" in low
+    if is_x and any(k in low for k in ("unavailable", "nsfw", "login", "authorization", "suspended", "protected", "guest")):
+        return ("X post unavailable without login. X hides most posts (and all sensitive or protected ones) from "
+                "logged-out visitors - add x.com cookies to cookies.txt (see README) and tap Retry. "
+                "Deleted posts can't be saved.")
     if any(k in low for k in ("certain audiences", "available to everyone", "age-restricted",
                               "age restricted", "inappropriate for some users", "sensitive")):
-        have = COOKIES.exists()
         return ("Age- or audience-restricted post. " +
                 ("Your cookies.txt may have expired, or the account isn't 18+ - export fresh cookies and tap Retry."
-                 if have else "Add a cookies.txt from a logged-in 18+ account (see README), then tap Retry."))
+                 if COOKIES.exists() else "Add a cookies.txt from a logged-in 18+ account (see README), then tap Retry."))
     if "login" in low or "cookies" in low or "rate-limit" in low or "private" in low:
-        return e + " - add an Instagram/TikTok cookies.txt to the config folder (see README)."
-    return e[:400]
+        return err.replace("ERROR: ", "").strip()[:300] + " - add a cookies.txt for this site to the config folder (see README)."
+    return None
+
+
+def friendly(err: str, url: str = "") -> str:
+    return explain(err, url) or err.replace("ERROR: ", "").strip()[:400]
+
 
 
 def worker():
@@ -229,7 +242,8 @@ def worker():
         try:
             process(job_id, job["url"])
         except Exception as e:  # noqa: BLE001
-            update(job_id, status="error", error=friendly(str(e)), finished=time.time(), persist=True)
+            msg = str(e) if isinstance(e, FriendlyError) else friendly(str(e), job["url"])
+            update(job_id, status="error", error=msg, finished=time.time(), persist=True)
         finally:
             shutil.rmtree(TMP_DIR, ignore_errors=True)
 
@@ -286,7 +300,12 @@ def process(job_id: str, url: str):
         update(job_id, status="skipped", error="Already saved earlier", progress=100,
                finished=time.time(), persist=True)
     else:
-        raise errors[-1] if errors else RuntimeError("Nothing to save in this post")
+        if not errors:
+            raise FriendlyError("Nothing to save in this post")
+        for e in errors:
+            if (msg := explain(str(e), url)):
+                raise FriendlyError(msg)
+        raise FriendlyError(friendly(str(errors[0]), url))
 
 
 load_history()

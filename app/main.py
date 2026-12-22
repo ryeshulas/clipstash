@@ -208,6 +208,12 @@ def run_gallerydl(job_id: str, url: str, images_only: bool = False) -> tuple[lis
 def friendly(err: str) -> str:
     e = err.replace("ERROR: ", "").strip()
     low = e.lower()
+    if any(k in low for k in ("certain audiences", "available to everyone", "age-restricted",
+                              "age restricted", "inappropriate for some users", "sensitive")):
+        have = COOKIES.exists()
+        return ("Age- or audience-restricted post. " +
+                ("Your cookies.txt may have expired, or the account isn't 18+ - export fresh cookies and tap Retry."
+                 if have else "Add a cookies.txt from a logged-in 18+ account (see README), then tap Retry."))
     if "login" in low or "cookies" in low or "rate-limit" in low or "private" in low:
         return e + " - add an Instagram/TikTok cookies.txt to the config folder (see README)."
     return e[:400]

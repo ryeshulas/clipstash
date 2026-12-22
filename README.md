@@ -68,6 +68,8 @@ Public TikToks and most public reels work without logging in. Instagram increasi
 
 Tip: use a secondary Instagram account for this. Heavy automated downloading can get an account flagged.
 
+**"This content isn't available to everyone"** means the post is age- or audience-restricted. It needs cookies from a logged-in 18+ account. If you already have cookies, they've probably expired, so export a fresh copy. Posts limited to another country won't download even with cookies.
+
 ## If downloads start failing
 
 Restart the container. That pulls the newest yt-dlp, which fixes most failures within a day or two of Instagram or TikTok changing something.

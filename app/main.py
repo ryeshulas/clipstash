@@ -55,14 +55,14 @@ lock = threading.Lock()
 work: "queue.Queue[str]" = queue.Queue()
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
-PREFERRED = re.compile(r"(instagram\.com|instagr\.am|tiktok\.com|youtube\.com/shorts|youtu\.be|facebook\.com|fb\.watch|x\.com|twitter\.com|threads\.net)", re.I)
+PREFERRED = re.compile(r"(instagram\.com|instagr\.am|tiktok\.com|youtube\.com/shorts|youtu\.be|facebook\.com|fb\.watch|x\.com|twitter\.com|threads\.net|reddit\.com|redd\.it)", re.I)
 
 
 def platform_of(url: str) -> str:
     u = url.lower()
     for key, name in (("instagr", "Instagram"), ("tiktok", "TikTok"), ("youtu", "YouTube"),
                       ("facebook", "Facebook"), ("fb.watch", "Facebook"), ("threads", "Threads"),
-                      ("x.com", "X"), ("twitter", "X")):
+                      ("x.com", "X"), ("twitter", "X"), ("reddit", "Reddit"), ("redd.it", "Reddit")):
         if key in u:
             return name
     return "Other"
@@ -79,6 +79,27 @@ def extract_url(*texts: str | None) -> str | None:
         if PREFERRED.search(u):
             return u
     return found[0]
+
+
+REDDIT_SHORT = re.compile(r"https?://(?:(?:www|old|new|m)\.)?reddit\.com/r/[^/]+/s/\w+|https?://(?:v\.)?redd\.it/\w+", re.I)
+BROWSER_UA = ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0 Mobile Safari/537.36")
+
+
+def resolve_url(url: str) -> str:
+    """Turn Reddit app share links (reddit.com/r/x/s/..., redd.it, v.redd.it) into the full post URL."""
+    if not REDDIT_SHORT.match(url):
+        return url
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            final = r.geturl()
+    except Exception:  # noqa: BLE001 - downloaders get the original link and may still cope
+        return url
+    if "/comments/" in final or "/gallery/" in final:
+        return final.split("?")[0]
+    return url
 
 
 def save_history():
@@ -182,7 +203,8 @@ def run_gallerydl(job_id: str, url: str, images_only: bool = False) -> tuple[lis
     if not exe:
         raise RuntimeError("gallery-dl not installed")
     plat = platform_of(url)  # same folder names as yt-dlp uses
-    user = "{username|author[uniqueId]|author[name]|user[name]|owner_username|'unknown'}"
+    user = ("{author|'unknown'}" if plat == "Reddit"
+            else "{username|author[uniqueId]|author[name]|user[name]|owner_username|'unknown'}")
     directory = json.dumps([plat] if ORGANIZE == "flat" else [plat, user])
     cmd = [exe, "-d", str(DOWNLOAD_DIR), "--download-archive", str(GDL_ARCHIVE),
            "--retries", "2", "--http-timeout", "20",
@@ -217,6 +239,10 @@ def explain(err: str, url: str = "") -> str | None:
         return ("X post unavailable without login. X hides most posts (and all sensitive or protected ones) from "
                 "logged-out visitors - add x.com cookies to cookies.txt (see README) and tap Retry. "
                 "Deleted posts can't be saved.")
+    if (platform_of(url) == "Reddit" or "[reddit]" in low) and any(
+            k in low for k in ("403", "blocked", "nsfw", "over18", "over 18", "login", "forbidden", "429")):
+        return ("Reddit refused this one - it's NSFW or Reddit is limiting logged-out downloads. "
+                "Add reddit.com cookies to cookies.txt (see README) and tap Retry.")
     if any(k in low for k in ("certain audiences", "available to everyone", "age-restricted",
                               "age restricted", "inappropriate for some users", "sensitive")):
         return ("Age- or audience-restricted post. " +
@@ -240,7 +266,10 @@ def worker():
             continue
         update(job_id, status="downloading", progress=0, error="", note="", persist=True)
         try:
-            process(job_id, job["url"])
+            full = resolve_url(job["url"])
+            if full != job["url"]:
+                update(job_id, url=full)
+            process(job_id, full)
         except Exception as e:  # noqa: BLE001
             msg = str(e) if isinstance(e, FriendlyError) else friendly(str(e), job["url"])
             update(job_id, status="error", error=msg, finished=time.time(), persist=True)

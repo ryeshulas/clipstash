@@ -41,6 +41,7 @@
   .empty{color:var(--dim);text-align:center;padding:30px 0}
   footer{color:var(--dim);font-size:12px;text-align:center;margin-top:20px}
   .upload{display:block;margin-top:8px;padding:11px;border:1px dashed var(--line);border-radius:12px;text-align:center;color:var(--dim);font-size:14px}
+  .tag.Reddit{background:#3d1f12;color:#ff8b5c}
   .tag.Phone{background:#2b2f12;color:#e3ec6a}
   .meta.n{color:#ffc65c}
 </style>
@@ -56,12 +57,12 @@
   <div id="banner" class="banner"></div>
 
   <form class="add" id="form">
-    <input id="url" type="url" placeholder="Paste an Instagram or TikTok link" autocomplete="off">
+    <input id="url" type="url" placeholder="Paste an Instagram, TikTok or Reddit link" autocomplete="off">
     <button type="button" id="paste">Paste</button>
     <button class="primary">Save</button>
   </form>
   <label class="upload"><input id="files" type="file" accept="image/*,video/*" multiple hidden>Upload photos or videos from this phone</label>
-  <div class="hint">Tip: in Instagram or TikTok tap <b>Share</b> &rarr; <b>Clipstash</b> to save videos, photos and carousels. You can also share pictures from your Gallery or any app. Everything saves in the background, so you can go straight back.</div>
+  <div class="hint">Tip: in Instagram, TikTok or Reddit tap <b>Share</b> &rarr; <b>Clipstash</b> to save videos, photos and carousels. You can also share pictures from your Gallery or any app. Everything saves in the background, so you can go straight back.</div>
 
   <div class="bar"><span id="count"></span><button id="clear">Clear finished</button></div>
   <div id="list"></div>

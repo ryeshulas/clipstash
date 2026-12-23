@@ -1,11 +1,12 @@
 # Clipstash
 
-Save Instagram and TikTok videos and photos straight to your NAS from your phone.
+Save Instagram, TikTok and Reddit videos and photos straight to your NAS from your phone.
 In the Instagram or TikTok app, tap **Share → Clipstash**. The post downloads on the NAS in the background.
 
 - Installs on Android as an app (PWA) and shows up in the share sheet
 - **Videos** via **yt-dlp**
 - **Photos** via **gallery-dl**: Instagram photo posts and carousels (including mixed photo + video), TikTok photo slideshows, X and Threads photos
+- **Reddit**: videos (with sound), image posts and galleries. Share links from the Reddit app (`reddit.com/r/…/s/…`, `v.redd.it`) are followed to the full post automatically
 - **Phone photos and videos**: share pictures from your Gallery or any app (or use *Upload* in the app). They go to `Phone/<date>/`
 - Saves H.264 MP4s that play everywhere (Plex, phones, TVs), with title and uploader embedded
 - Organizes files as `Instagram/<user>/2026-12-20 <caption> [id].mp4` (or one flat folder)
@@ -71,6 +72,8 @@ Tip: use a secondary Instagram account for this. Heavy automated downloading can
 **"This content isn't available to everyone"** means the post is age- or audience-restricted. It needs cookies from a logged-in 18+ account. If you already have cookies, they've probably expired, so export a fresh copy. Posts limited to another country won't download even with cookies.
 
 **X (Twitter)** hides most posts from logged-out visitors, and all sensitive or protected ones. If an X post fails with *"X post unavailable without login"*, export cookies while logged in to **x.com** and add them to the end of the same `cookies.txt`. One file can hold cookies for Instagram, TikTok and X together.
+
+**Reddit** works without logging in for most posts. NSFW posts need a login, and Reddit sometimes limits logged-out downloads. If you see *"Reddit refused this one"*, add reddit.com cookies to the same `cookies.txt`.
 
 ## If downloads start failing
 

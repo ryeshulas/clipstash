@@ -23,7 +23,9 @@ DOWNLOAD_DIR = Path(os.getenv("DOWNLOAD_DIR", "/downloads"))
 CONFIG_DIR = Path(os.getenv("CONFIG_DIR", "/config"))
 APP_PIN = os.getenv("APP_PIN", "").strip()
 ORGANIZE = os.getenv("ORGANIZE", "platform").lower()  # platform | flat
-MAX_ITEMS = int(os.getenv("MAX_ITEMS", "20"))  # cap for carousels / playlists
+MAX_ITEMS = int(os.getenv("MAX_ITEMS", "20"))
+# The NAS folder mounted at /downloads, only used to show full paths in the app
+HOST_DOWNLOAD_PATH = (os.getenv("HOST_DOWNLOAD_PATH", "").strip().rstrip("/") or str(DOWNLOAD_DIR))  # cap for carousels / playlists
 HISTORY_LIMIT = 200
 IMAGE_EXT = ("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif")
 AUDIO_EXT = {"m4a", "mp3", "aac", "opus", "ogg", "wav"}
@@ -468,7 +470,7 @@ def api_jobs():
     with lock:
         data = [jobs[i] for i in order[:50]]
     return {"jobs": data, "version": APP_VERSION, "ytdlp": yt_dlp.version.__version__,
-            "cookies": COOKIES.exists()}
+            "cookies": COOKIES.exists(), "base": HOST_DOWNLOAD_PATH}
 
 
 @app.post("/api/jobs/{job_id}/retry")

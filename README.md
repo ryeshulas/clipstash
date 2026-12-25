@@ -40,6 +40,7 @@ Paste `docker-compose.yml` into a new Dockhand stack. Change the `/downloads` pa
 | `ORGANIZE` | `platform` | `platform` = `Instagram/<user>/…`, `flat` = everything in one folder |
 | `MAX_ITEMS` | `20` | Max items saved from one carousel or slideshow |
 | `AUTO_UPDATE` | `true` | Update yt-dlp and gallery-dl each time the container starts |
+| `DOWNLOAD_PATH` | `/volume1/video/Social` | NAS folder to save into. Used for the volume and to show each saved file's full path in the app |
 
 ## 3. Add HTTPS (required for the share-sheet app)
 

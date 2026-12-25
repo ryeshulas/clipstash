@@ -44,6 +44,10 @@
   .tag.Reddit{background:#3d1f12;color:#ff8b5c}
   .tag.Phone{background:#2b2f12;color:#e3ec6a}
   .meta.n{color:#ffc65c}
+  .path{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
+  .path code{flex:1;min-width:0;word-break:break-all;font-size:12px;color:var(--text);background:#0f1115;padding:6px 8px;border-radius:8px}
+  .copy,.more{padding:5px 9px;font-size:12px;font-weight:500}
+  .more{margin-top:6px}
 </style>
 </head>
 <body>
@@ -92,13 +96,19 @@ async function api(path, opts = {}) {
 }
 
 const IMG = /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i;
-function summary(files) {
+let BASE = "/downloads";
+const open_ = new Set();   // jobs whose full file list is expanded
+const full = (f) => `${BASE}/${f}`;
+function summary(j) {
+  const files = j.files;
   const imgs = files.filter((f) => IMG.test(f)).length, vids = files.length - imgs;
   const parts = [];
   if (vids) parts.push(`${vids} video${vids > 1 ? "s" : ""}`);
   if (imgs) parts.push(`${imgs} photo${imgs > 1 ? "s" : ""}`);
-  const shown = files.slice(0, 3).map(esc).join("<br>");
-  return `<b>${parts.join(" + ")}</b><br>${shown}${files.length > 3 ? `<br>+${files.length - 3} more` : ""}`;
+  const all = open_.has(j.id), list = all ? files : files.slice(0, 3);
+  const rows = list.map((f) => `<div class="path"><code>${esc(full(f))}</code><button class="copy" data-copy="${esc(full(f))}">Copy</button></div>`).join("");
+  const more = files.length > 3 ? `<button class="more" data-more="${j.id}">${all ? "Show less" : `Show all ${files.length}`}</button>` : "";
+  return `<b>${parts.join(" + ")}</b> saved to:${rows}${more}`;
 }
 
 $("#files").addEventListener("change", async (e) => {
@@ -120,6 +130,7 @@ async function refresh() {
   clearTimeout(timer);
   let data;
   try { data = await api("/api/jobs"); } catch { timer = setTimeout(refresh, 5000); return; }
+  BASE = data.base || BASE;
   const jobs = data.jobs;
   $("#count").textContent = jobs.length ? `${jobs.length} recent` : "";
   $("#list").innerHTML = jobs.length ? jobs.map((j) => `
@@ -130,7 +141,7 @@ async function refresh() {
         <span class="st ${j.status}">${LABEL[j.status]}${j.status === "downloading" && j.progress ? " " + j.progress + "%" : ""}</span>
       </div>
       ${j.status === "downloading" || j.status === "queued" ? `<div class="prog"><div style="width:${j.progress}%"></div></div>` : ""}
-      ${j.status === "done" ? `<div class="meta">${summary(j.files)}</div>` : ""}
+      ${j.status === "done" ? `<div class="meta">${summary(j)}</div>` : ""}
       ${j.note ? `<div class="meta n">${esc(j.note)}</div>` : ""}
       ${j.status === "error" ? `<div class="meta e">${esc(j.error)}</div><button class="retry" data-id="${j.id}">Retry</button>` : ""}
     </div>`).join("") : `<div class="empty">Nothing saved yet.</div>`;
@@ -153,7 +164,15 @@ $("#paste").addEventListener("click", async () => {
 });
 $("#clear").addEventListener("click", async () => { await api("/api/jobs/clear", {method: "POST"}); refresh(); });
 $("#list").addEventListener("click", async (e) => {
-  const id = e.target.dataset.id;
+  const t = e.target;
+  if (t.dataset.copy) {
+    try { await navigator.clipboard.writeText(t.dataset.copy); t.textContent = "Copied"; }
+    catch { t.textContent = "Can't copy"; }
+    setTimeout(() => (t.textContent = "Copy"), 1500);
+    return;
+  }
+  if (t.dataset.more) { open_.has(t.dataset.more) ? open_.delete(t.dataset.more) : open_.add(t.dataset.more); refresh(); return; }
+  const id = t.dataset.id;
   if (id) { await api(`/api/jobs/${id}/retry`, {method: "POST"}); refresh(); }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

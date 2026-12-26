@@ -248,7 +248,8 @@ def explain(err: str, url: str = "") -> str | None:
         return ("Reddit refused this one - it's NSFW or Reddit is limiting logged-out downloads. "
                 "Add reddit.com cookies to cookies.txt (see README) and tap Retry.")
     if (platform_of(url) == "IMDb" or "[imdb]" in low) and any(k in low for k in ("202", "403", "blocked", "captcha", "forbidden")):
-        return "IMDb's bot check blocked this one. Wait a few minutes and tap Retry."
+        return ("IMDb's bot check blocked this download. For a photo, long-press it in the IMDb app or browser, "
+                "save it and share the image to Clipstash. For a trailer, share its YouTube link instead.")
     if any(k in low for k in ("certain audiences", "available to everyone", "age-restricted",
                               "age restricted", "inappropriate for some users", "sensitive")):
         return ("Age- or audience-restricted post. " +

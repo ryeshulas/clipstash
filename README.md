@@ -7,7 +7,7 @@ In the Instagram or TikTok app, tap **Share → Clipstash**. The post downloads 
 - **Videos** via **yt-dlp**
 - **Photos** via **gallery-dl**: Instagram photo posts and carousels (including mixed photo + video), TikTok photo slideshows, X and Threads photos
 - **Reddit**: videos (with sound), image posts and galleries. Share links from the Reddit app (`reddit.com/r/…/s/…`, `v.redd.it`) are followed to the full post automatically
-- **IMDb**: trailers and clips (video links), the photo you're viewing (photo gallery links), or the poster or headshot when you share a title or person page. Saved in `IMDb/`
+- **IMDb**: trailers and clips (video links), the photo you're viewing (photo gallery links), or the poster or headshot when you share a title or person page. Saved in `IMDb/`. IMDb's bot check often blocks automated downloads. When it does, share the photo itself (long-press, then save or share) or the trailer's YouTube link instead
 - **Phone photos and videos**: share pictures from your Gallery or any app (or use *Upload* in the app). They go to `Phone/<date>/`
 - Saves H.264 MP4s that play everywhere (Plex, phones, TVs), with title and uploader embedded
 - Organizes files as `Instagram/<user>/2026-12-20 <caption> [id].mp4` (or one flat folder)

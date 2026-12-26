@@ -57,14 +57,14 @@ lock = threading.Lock()
 work: "queue.Queue[str]" = queue.Queue()
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
-PREFERRED = re.compile(r"(instagram\.com|instagr\.am|tiktok\.com|youtube\.com/shorts|youtu\.be|facebook\.com|fb\.watch|x\.com|twitter\.com|threads\.net|reddit\.com|redd\.it)", re.I)
+PREFERRED = re.compile(r"(instagram\.com|instagr\.am|tiktok\.com|youtube\.com/shorts|youtu\.be|facebook\.com|fb\.watch|x\.com|twitter\.com|threads\.net|reddit\.com|redd\.it|imdb\.com)", re.I)
 
 
 def platform_of(url: str) -> str:
     u = url.lower()
     for key, name in (("instagr", "Instagram"), ("tiktok", "TikTok"), ("youtu", "YouTube"),
                       ("facebook", "Facebook"), ("fb.watch", "Facebook"), ("threads", "Threads"),
-                      ("x.com", "X"), ("twitter", "X"), ("reddit", "Reddit"), ("redd.it", "Reddit")):
+                      ("x.com", "X"), ("twitter", "X"), ("reddit", "Reddit"), ("redd.it", "Reddit"), ("imdb.com", "IMDb")):
         if key in u:
             return name
     return "Other"
@@ -148,8 +148,10 @@ def update(job_id: str, persist: bool = False, **kw):
 
 
 # ---------------------------------------------------------------- downloaders
-def ytdlp_template() -> str:
+def ytdlp_template(plat: str = "") -> str:
     title = "%(title,description).60B [%(id)s].%(ext)s"
+    if plat == "IMDb":
+        return ("IMDb - " if ORGANIZE == "flat" else "IMDb/") + "%(title).80B [%(id)s].%(ext)s"
     if ORGANIZE == "flat":
         return "%(extractor_key)s - %(uploader,channel,uploader_id|unknown)s - " + title
     return "%(extractor_key)s/%(uploader,channel,uploader_id|unknown)s/%(upload_date>%Y-%m-%d|undated)s " + title
@@ -173,7 +175,7 @@ def run_ytdlp(job_id: str, url: str) -> list[str]:
         saved.append(str(Path(path).relative_to(DOWNLOAD_DIR)) if str(path).startswith(str(DOWNLOAD_DIR)) else path)
 
     opts = {
-        "outtmpl": {"default": ytdlp_template()},
+        "outtmpl": {"default": ytdlp_template(platform_of(url))},
         "paths": {"home": str(DOWNLOAD_DIR), "temp": str(TMP_DIR)},
         # Prefer H.264 MP4 so files play everywhere (Plex, phones, TVs)
         "format": "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
@@ -245,6 +247,8 @@ def explain(err: str, url: str = "") -> str | None:
             k in low for k in ("403", "blocked", "nsfw", "over18", "over 18", "login", "forbidden", "429")):
         return ("Reddit refused this one - it's NSFW or Reddit is limiting logged-out downloads. "
                 "Add reddit.com cookies to cookies.txt (see README) and tap Retry.")
+    if (platform_of(url) == "IMDb" or "[imdb]" in low) and any(k in low for k in ("202", "403", "blocked", "captcha", "forbidden")):
+        return "IMDb's bot check blocked this one. Wait a few minutes and tap Retry."
     if any(k in low for k in ("certain audiences", "available to everyone", "age-restricted",
                               "age restricted", "inappropriate for some users", "sensitive")):
         return ("Age- or audience-restricted post. " +
@@ -283,8 +287,69 @@ def ext_of(path: str) -> str:
     return Path(path).suffix.lower().lstrip(".")
 
 
+IMDB_VIDEO = re.compile(r"/(?:video|videoplayer)/(?:embed/)?(vi\d+)", re.I)
+
+
+def fetch(url: str, binary: bool = False):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        if r.status != 200:   # IMDb answers bots with a 202 challenge page
+            raise RuntimeError(f"[imdb] HTTP {r.status} - blocked by IMDb's bot check")
+        data = r.read()
+    return data if binary else data.decode("utf-8", "replace")
+
+
+def meta(html: str, prop: str) -> str:
+    m = (re.search(rf'<meta[^>]+property="{prop}"[^>]+content="([^"]+)"', html)
+         or re.search(rf'<meta[^>]+content="([^"]+)"[^>]+property="{prop}"', html))
+    import html as h
+    return h.unescape(m.group(1)) if m else ""
+
+
+def run_imdb_image(job_id: str, url: str) -> tuple[list[str], bool]:
+    """The photo you're looking at (mediaviewer), or the poster / headshot of a title or name page."""
+    page = fetch(url)
+    img = meta(page, "og:image")
+    if not img:
+        raise RuntimeError("[imdb] No image found on this page")
+    img = re.sub(r"\._V1_[^/]*?(\.\w+)$", r"._V1_\1", img)   # drop size limits = full resolution
+    name = re.sub(r"\s*[-|\u2013\u2014]\s*IMDb\s*$", "", meta(page, "og:title")).strip() or "IMDb image"
+    ident = (re.search(r"/(rm\d+)", url) or re.search(r"/((?:tt|nm)\d+)", url))
+    ident = ident.group(1) if ident else uuid.uuid4().hex[:8]
+    ext = Path(img).suffix.lower() if Path(img).suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") else ".jpg"
+    fname = f"{safe_name(name)[:80]} [{ident}]{ext}"
+    target = DOWNLOAD_DIR / ("IMDb - " + fname if ORGANIZE == "flat" else Path("IMDb") / fname)
+    update(job_id, title=name[:120], progress=50)
+    if target.exists():
+        return [], True
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = fetch(img, binary=True)
+    tmp = target.with_suffix(target.suffix + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(target)
+    return [str(target.relative_to(DOWNLOAD_DIR))], False
+
+
+def process_imdb(job_id: str, url: str):
+    m = IMDB_VIDEO.search(url)
+    if m:   # trailers and clips
+        files = run_ytdlp(job_id, f"https://www.imdb.com/video/{m.group(1)}/")
+        if not files:
+            return update(job_id, status="skipped", error="Already saved earlier", progress=100,
+                          finished=time.time(), persist=True)
+    else:   # photos, posters, headshots
+        files, already = run_imdb_image(job_id, url.split("?")[0])
+        if already:
+            return update(job_id, status="skipped", error="Already saved earlier", progress=100,
+                          finished=time.time(), persist=True)
+    update(job_id, status="done", progress=100, files=files, finished=time.time(), persist=True)
+
+
 def process(job_id: str, url: str):
     plat = platform_of(url)
+    if plat == "IMDb":
+        return process_imdb(job_id, url)
     files: list[str] = []
     errors: list[Exception] = []
     yt_skipped = False   # yt-dlp ran fine but saved nothing = video already in the archive
